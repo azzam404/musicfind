@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import deezerArtistRelated from "./__fixtures__/deezer-artist-related.json";
+import deezerArtistTop from "./__fixtures__/deezer-artist-top.json";
+import deezerSearchArtist from "./__fixtures__/deezer-search-artist.json";
+import listenbrainzSimilarArtists from "./__fixtures__/listenbrainz-similar-artists.json";
 import deezerSearch from "./__fixtures__/deezer-search.json";
 import deezerTrack from "./__fixtures__/deezer-track-isrc.json";
 import listenbrainzSimilar from "./__fixtures__/listenbrainz-similar.json";
 import listenbrainzSimilarWithNulls from "./__fixtures__/listenbrainz-similar-with-nulls.json";
 import musicbrainzIsrc from "./__fixtures__/musicbrainz-isrc.json";
-import { findTrack, getTrack, searchTracks } from "./deezer";
-import { similarRecordings } from "./listenbrainz";
-import { recordingByIsrc } from "./musicbrainz";
+import { artistTopTracks, findArtist, findTrack, getTrack, relatedArtists, searchTracks } from "./deezer";
+import { similarArtists, similarRecordings } from "./listenbrainz";
+import { recordingsByIsrc } from "./musicbrainz";
 
 // Recorded live on 2026-12-15. Tests never hit the network.
 const respondWith = (body: unknown, status = 200) =>
@@ -48,6 +52,32 @@ describe("deezer", () => {
     await expect(findTrack("Radiohead", "Reckoner")).resolves.toBeUndefined();
   });
 
+  it("finds an artist id by name", async () => {
+    respondWith(deezerSearchArtist);
+    await expect(findArtist("Car Seat Headrest")).resolves.toBe(7020467);
+    await expect(findArtist("Someone Else")).resolves.toBeUndefined();
+  });
+
+  it("searches artists by plain name, not Deezer's unreliable field search", async () => {
+    respondWith(deezerSearchArtist);
+    await findArtist("Car Seat Headrest");
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(decodeURIComponent(url)).toContain("search/artist?q=Car Seat Headrest&");
+  });
+
+  it("lists related artists", async () => {
+    respondWith(deezerArtistRelated);
+    const related = await relatedArtists(8988008, 10);
+    expect(related[0]).toEqual({ id: 9674470, name: "Slaughter Beach, Dog" });
+  });
+
+  it("lists an artist's top tracks with previews", async () => {
+    respondWith(deezerArtistTop);
+    const top = await artistTopTracks(7020467, 3);
+    expect(top).toHaveLength(3);
+    expect(top[0]).toMatchObject({ artist: "Car Seat Headrest", artistId: 7020467, previewUrl: expect.stringMatching(/^https:/) });
+  });
+
   it("treats Deezer's 200-with-error responses as failures", async () => {
     respondWith({ error: { type: "Exception", message: "Quota limit exceeded", code: 4 } });
     await expect(searchTracks("x")).rejects.toThrow(/Quota limit exceeded/);
@@ -57,19 +87,39 @@ describe("deezer", () => {
 describe("musicbrainz", () => {
   it("resolves an ISRC to recording and artist MBIDs", async () => {
     respondWith(musicbrainzIsrc);
-    await expect(recordingByIsrc("GBSTK0700004", "Weird Fishes/Arpeggi")).resolves.toEqual({
-      recordingMbid: "f74b48a6-5a60-4b5a-864d-3ecb7e983c31",
-      artistMbids: ["a74b1b7f-71a5-4011-9441-d0b5e4122711"],
-    });
+    await expect(recordingsByIsrc("GBSTK0700004", "Weird Fishes/Arpeggi")).resolves.toEqual([
+      { recordingMbid: "f74b48a6-5a60-4b5a-864d-3ecb7e983c31", artistMbids: ["a74b1b7f-71a5-4011-9441-d0b5e4122711"] },
+    ]);
   });
 
-  it("returns undefined for an unknown ISRC", async () => {
+  it("returns every recording for a shared ISRC, title matches first", async () => {
+    respondWith({
+      isrc: "USUM71703084",
+      recordings: [
+        { id: "other", title: "PRIDE. (Clean)", "artist-credit": [{ artist: { id: "a1", name: "Kendrick Lamar" } }] },
+        { id: "b80acf30", title: "PRIDE.", "artist-credit": [{ artist: { id: "a1", name: "Kendrick Lamar" } }] },
+        { id: "11ed671b", title: "PRIDE.", "artist-credit": [{ artist: { id: "a1", name: "Kendrick Lamar" } }] },
+      ],
+    });
+    const recordings = await recordingsByIsrc("USUM71703084", "PRIDE.");
+    expect(recordings.map((r) => r.recordingMbid)).toEqual(["b80acf30", "11ed671b", "other"]);
+  });
+
+  it("returns no recordings for an unknown ISRC", async () => {
     respondWith({ error: "Not Found" }, 404);
-    await expect(recordingByIsrc("XX0000000000", "Nothing")).resolves.toBeUndefined();
+    await expect(recordingsByIsrc("XX0000000000", "Nothing")).resolves.toEqual([]);
   });
 });
 
 describe("listenbrainz", () => {
+  it("returns similar artists best first", async () => {
+    // Recorded for Pinegrove.
+    respondWith(listenbrainzSimilarArtists);
+    const artists = await similarArtists("871fe26f-544d-4275-a5dd-af5442d15b92");
+    expect(artists.slice(0, 3).map((a) => a.name)).toEqual(["Car Seat Headrest", "Mitski", "Big Thief"]);
+    expect(artists.some((a) => a.mbid === "871fe26f-544d-4275-a5dd-af5442d15b92")).toBe(false);
+  });
+
   it("skips rows with null fields instead of rejecting the whole list", async () => {
     // Recorded for Kendrick Lamar "PRIDE.": 91 rows, one of them entirely null.
     respondWith(listenbrainzSimilarWithNulls);

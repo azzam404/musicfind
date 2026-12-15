@@ -30,17 +30,21 @@ function toRecording(recording: z.infer<typeof recordingSchema>): MusicBrainzRec
   };
 }
 
-/** Looks up a recording by ISRC. Returns undefined when MusicBrainz has no recording for it. */
-export async function recordingByIsrc(isrc: string, title: string): Promise<MusicBrainzRecording | undefined> {
+/**
+ * Every recording that carries this ISRC, title matches first. Several recordings often share an
+ * ISRC and MusicBrainz returns them in no fixed order, so callers should try each.
+ * Empty when MusicBrainz doesn't know the ISRC.
+ */
+export async function recordingsByIsrc(isrc: string, title: string): Promise<MusicBrainzRecording[]> {
   const url = `${BASE}/isrc/${encodeURIComponent(isrc)}?fmt=json&inc=artist-credits`;
   try {
     const body = await throttle(() => getJson(url, isrcResponseSchema, { source: "musicbrainz", revalidate: MONTH }));
-    // Several recordings can share an ISRC; prefer the one whose title matches.
     const wanted = normalizeTitle(title);
-    const recording = body.recordings.find((r) => normalizeTitle(r.title) === wanted) ?? body.recordings[0];
-    return recording ? toRecording(recording) : undefined;
+    const matching = body.recordings.filter((r) => normalizeTitle(r.title) === wanted);
+    const others = body.recordings.filter((r) => normalizeTitle(r.title) !== wanted);
+    return [...matching, ...others].map(toRecording);
   } catch (error) {
-    if (error instanceof UpstreamError && error.status === 404) return undefined;
+    if (error instanceof UpstreamError && error.status === 404) return [];
     throw error;
   }
 }

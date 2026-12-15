@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { trackKey } from "./normalize";
-import { selectTracks } from "./select";
+import { selectInterleaved, selectTracks } from "./select";
 import type { RankedCandidate, SeedTrack } from "./types";
 
 const candidate = (artist: string, title: string): RankedCandidate => ({
@@ -11,7 +11,76 @@ const candidate = (artist: string, title: string): RankedCandidate => ({
   seedIds: [1],
 });
 
-const seeds: SeedTrack[] = [{ deezerId: 1, artist: "Radiohead", title: "Weird Fishes/Arpeggi" }];
+const seeds: SeedTrack[] = [{ deezerId: 1, artist: "Radiohead", title: "Weird Fishes/Arpeggi", recordingMbids: [] }];
+
+const queueOf = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => candidate(`${prefix} ${i}`, `${prefix} song ${i}`));
+
+describe("selectInterleaved", () => {
+  it("interleaves queues in proportion to their quotas", () => {
+    const picked = selectInterleaved(
+      [
+        { candidates: queueOf("pair", 30), quota: 2 },
+        { candidates: queueOf("solo", 30), quota: 1 },
+      ],
+      seeds,
+      { length: 6 },
+    );
+    expect(picked.map((c) => c.artist.split(" ")[0])).toEqual(["pair", "solo", "pair", "pair", "solo", "pair"]);
+  });
+
+  it("hits the quotas exactly when every queue has enough", () => {
+    const picked = selectInterleaved(
+      [
+        { candidates: queueOf("a", 30), quota: 17 },
+        { candidates: queueOf("b", 30), quota: 8 },
+      ],
+      seeds,
+      { length: 25 },
+    );
+    expect(picked.filter((c) => c.artist.startsWith("a"))).toHaveLength(17);
+    expect(picked.filter((c) => c.artist.startsWith("b"))).toHaveLength(8);
+  });
+
+  it("lets other queues fill in when one runs dry", () => {
+    const picked = selectInterleaved(
+      [
+        { candidates: queueOf("a", 3), quota: 9 },
+        { candidates: queueOf("b", 30), quota: 8 },
+        { candidates: queueOf("c", 30), quota: 8 },
+      ],
+      seeds,
+      { length: 25 },
+    );
+    expect(picked).toHaveLength(25);
+    expect(picked.filter((c) => c.artist.startsWith("a"))).toHaveLength(3);
+  });
+
+  it("never repeats a song that two queues share", () => {
+    const shared = candidate("Low", "Lullaby");
+    const picked = selectInterleaved(
+      [
+        { candidates: [shared, candidate("Low", "Words")], quota: 1 },
+        { candidates: [shared, candidate("Ride", "Vapour Trail")], quota: 1 },
+      ],
+      seeds,
+      { length: 4 },
+    );
+    expect(picked.map((c) => c.title)).toEqual(["Lullaby", "Vapour Trail", "Words"]);
+  });
+
+  it("applies artist caps across queues", () => {
+    const picked = selectInterleaved(
+      [
+        { candidates: [candidate("Low", "A"), candidate("Low", "B")], quota: 1 },
+        { candidates: [candidate("Low", "C"), candidate("Ride", "D")], quota: 1 },
+      ],
+      seeds,
+      { length: 4, maxPerArtist: 2 },
+    );
+    // Low hits its cap with A and C, so B is skipped.
+    expect(picked.map((c) => c.title)).toEqual(["A", "C", "D"]);
+  });
+});
 
 describe("selectTracks", () => {
   it("drops the seed songs, including other versions of them", () => {

@@ -26,12 +26,14 @@ export function fuseCandidates(lists: SeedCandidates[]): RankedCandidate[] {
         existing.rrf += contribution;
         existing.seedIds.push(seed.deezerId);
         existing.mbid ??= recording.mbid;
+        existing.display ??= recording.display;
       } else {
         byKey.set(key, {
           key,
           title: recording.title,
           artist: recording.artist,
           mbid: recording.mbid,
+          display: recording.display,
           rrf: contribution,
           seedIds: [seed.deezerId],
         });

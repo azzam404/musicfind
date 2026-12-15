@@ -10,8 +10,25 @@ export const MAX_TRACKS_PER_SEED_ARTIST = 1;
 /** Reciprocal rank fusion damping constant: score = Σ 1 / (RRF_K + rank). */
 export const RRF_K = 60;
 
-/** Below this many similar recordings, a seed is reported as having limited data. */
+/** Below this many similar recordings, a seed falls back to similar artists' top tracks. */
 export const SPARSE_SEED_THRESHOLD = 10;
 
-/** How many Deezer lookups run at once when hydrating the final playlist. */
-export const HYDRATE_CONCURRENCY = 5;
+/** How many of a seed's MusicBrainz recordings to try for similarity data. */
+export const MAX_RECORDINGS_PER_SEED = 3;
+
+/** Artist-level fallback: how many similar artists, and how many top tracks from each. */
+export const FALLBACK_ARTISTS = 12;
+export const TRACKS_PER_FALLBACK_ARTIST = 2;
+
+/**
+ * Two seeds are "linked" when the artists in their similar lists overlap at least this much
+ * (overlap coefficient over the top OVERLAP_TOP_N). Calibrated 2026-12-15 on live data:
+ * related pairs scored 0.13–0.38, unrelated pairs 0.00–0.05.
+ */
+export const LINK_THRESHOLD = 0.1;
+/** …and share at least this many artists (linked pairs shared 5+, unrelated ~2). */
+export const MIN_SHARED_ARTISTS = 3;
+export const OVERLAP_TOP_N = 50;
+
+/** How many Deezer lookups run at once. */
+export const DEEZER_CONCURRENCY = 5;

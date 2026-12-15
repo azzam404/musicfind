@@ -3,7 +3,7 @@ import { RRF_K } from "./config";
 import { fuseCandidates } from "./fuse";
 import type { SeedCandidates, SeedTrack, SimilarRecording } from "./types";
 
-const seed = (deezerId: number): SeedTrack => ({ deezerId, title: `Seed ${deezerId}`, artist: `Seed Artist ${deezerId}` });
+const seed = (deezerId: number): SeedTrack => ({ deezerId, title: `Seed ${deezerId}`, artist: `Seed Artist ${deezerId}`, recordingMbids: [] });
 const rec = (artist: string, title: string, mbid?: string): SimilarRecording => ({ artist, title, mbid, score: 1 });
 
 describe("fuseCandidates", () => {

@@ -47,7 +47,7 @@ async function PlaylistResult({ seedIds }: { seedIds: number[] }) {
     throw error;
   }
 
-  const { seeds, tracks, notes } = playlist;
+  const { seeds, tracks, notes, strategyNote } = playlist;
 
   return (
     <section className="pt-12">
@@ -58,6 +58,7 @@ async function PlaylistResult({ seedIds }: { seedIds: number[] }) {
         ))}
       </h1>
       <p className="mt-4 text-muted">{seeds.map((seed) => seed.artist).join(", ")}</p>
+      {tracks.length > 0 && <p className="mt-6 max-w-[60ch] text-lg">{strategyNote}</p>}
 
       {notes.length > 0 && (
         <ul className="mt-6 space-y-1 border-l-4 border-pink pl-4 text-sm">

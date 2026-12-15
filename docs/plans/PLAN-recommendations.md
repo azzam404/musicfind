@@ -52,13 +52,20 @@ we fall back to a MusicBrainz search on artist + title. A seed that can't be res
 "limited data" and uses the Deezer-only fallback (see the ladder below).
 
 ### 2. Profile the seeds (this decides the method)
-Compute how similar each **pair of seeds** is, using three signals:
-- **Genre/tag similarity**: cosine similarity of their MusicBrainz genre and tag vectors (IDF
-  weighted, so "rock" counts for less than "shoegaze"). Recording tags are merged with artist tags,
-  because recording-level tags are often sparse.
-- **Artist link**: whether one seed's artist appears in the other's ListenBrainz similar-artists or
-  Deezer related artists.
-- **Data density**: how many similar recordings each seed returns.
+> **Revised 2026-12-15:** we measure shared *listeners* instead of comparing genre tags. It reuses
+> data we already fetch, costs no extra 1 req/s MusicBrainz calls, and reflects how people actually
+> listen. Tag profiling is deferred and may come back as a tie-breaker.
+
+Two seeds are **linked** when either of these holds:
+- **Shared crowd**: the artists in their similar lists (top 50) share at least 3 artists *and* an
+  overlap coefficient of at least 0.10. Calibrated on live data: related pairs scored 0.13–0.38 with
+  5 or more shared artists, unrelated pairs 0.00–0.05. The minimum count stops a short fallback list
+  from linking on one or two big names.
+- **Direct link**: one seed's artist appears in the other's similar list (e.g. Kendrick Lamar in
+  "Flashing Lights"').
+
+Links are transitive (A–B and B–C puts all three in one group). The number of groups decides the
+strategy.
 
 ### 3. Pick the strategy
 
@@ -130,8 +137,9 @@ as Soundiiz/TuneMyMusic. There is no Spotify export in v1.
 ## Phases
 1. **MVP:** Deezer resolve + MusicBrainz MBID + LB similar-recordings + the Intersection strategy,
    RRF, artist cap, dedupe, Deezer hydration and the previews-and-links UI. In-memory cache only.
-2. **Strategies:** tag profiling, the strategy selector (blend/round-robin), the fallback ladder
-   (LB similar-artists, Deezer related), the Postgres cache and shareable playlists.
+2. **Strategies:** ✅ the strategy selector (blend/round-robin), ✅ the fallback ladder (LB
+   similar-artists, Deezer related), ✅ trying every MusicBrainz recording for a seed. Still to do:
+   the Postgres cache and stored playlists (needs an ADR for the DB client).
 3. **Quality:** the popularity slider (LB popularity), MMR, the feedback loop, and LLM-written
    explanations (optional).
 

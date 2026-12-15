@@ -32,6 +32,7 @@ export type DeezerTrackSummary = {
   deezerId: number;
   title: string;
   artist: string;
+  artistId: number;
   album?: string;
   isrc?: string;
   artworkUrl?: string;
@@ -44,6 +45,7 @@ function toSummary(track: DeezerTrack): DeezerTrackSummary {
     deezerId: track.id,
     title: track.title,
     artist: track.artist.name,
+    artistId: track.artist.id,
     album: track.album?.title,
     isrc: track.isrc,
     artworkUrl: track.album?.cover_medium ?? undefined,
@@ -67,6 +69,37 @@ export async function searchTracks(query: string, limit = 8): Promise<DeezerTrac
 export async function getTrack(deezerId: number): Promise<DeezerTrackSummary> {
   const url = `${BASE}/track/${deezerId}`;
   return toSummary(unwrap(await getJson(url, trackResponseSchema, { source: "deezer", revalidate: PREVIEW_SAFE_TTL })));
+}
+
+const artistSchema = z.object({ id: z.number(), name: z.string() });
+const artistListSchema = z.union([deezerErrorSchema, z.object({ data: z.array(artistSchema) })]);
+const trackListSchema = z.union([deezerErrorSchema, z.object({ data: z.array(deezerTrackSchema) })]);
+const WEEK = 60 * 60 * 24 * 7;
+
+export type DeezerArtist = z.infer<typeof artistSchema>;
+
+/**
+ * The Deezer artist id for a name from another source, matched on the normalised name.
+ * Uses plain search: Deezer's `artist:"…"` field search returns nothing for many well-known artists.
+ */
+export async function findArtist(name: string): Promise<number | undefined> {
+  const url = `${BASE}/search/artist?q=${encodeURIComponent(name)}&limit=5`;
+  const body = unwrap(await getJson(url, artistListSchema, { source: "deezer", revalidate: WEEK }));
+  const wanted = primaryArtist(name);
+  return body.data.find((artist) => primaryArtist(artist.name) === wanted)?.id;
+}
+
+/** Deezer's "related artists" for an artist. */
+export async function relatedArtists(artistId: number, limit: number): Promise<DeezerArtist[]> {
+  const url = `${BASE}/artist/${artistId}/related?limit=${limit}`;
+  return unwrap(await getJson(url, artistListSchema, { source: "deezer", revalidate: WEEK })).data;
+}
+
+/** An artist's most popular tracks, with previews. */
+export async function artistTopTracks(artistId: number, limit: number): Promise<DeezerTrackSummary[]> {
+  const url = `${BASE}/artist/${artistId}/top?limit=${limit}`;
+  const body = unwrap(await getJson(url, trackListSchema, { source: "deezer", revalidate: PREVIEW_SAFE_TTL }));
+  return body.data.map(toSummary);
 }
 
 /**

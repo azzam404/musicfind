@@ -57,7 +57,13 @@ export async function getJson<T>(url: string, schema: z.ZodType<T>, options: Get
       if (RETRYABLE_STATUS.has(response.status)) continue;
       throw lastError;
     }
-    const body: unknown = await response.json();
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch (error) {
+      // e.g. an HTML error page served with 200
+      throw new UpstreamError(source, "response was not JSON", response.status, { cause: error });
+    }
     const parsed = schema.safeParse(body);
     if (!parsed.success) {
       throw new UpstreamError(source, "unexpected response shape", response.status, { cause: parsed.error });
