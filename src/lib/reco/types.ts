@@ -13,6 +13,7 @@ export type SeedTrack = {
 
 /** Display details already known for a candidate, so hydration can skip a lookup. */
 export type TrackDisplay = {
+  deezerId?: number;
   album?: string;
   artworkUrl?: string;
   previewUrl?: string;
@@ -58,6 +59,8 @@ export type PlaylistTrack = {
   position: number;
   title: string;
   artist: string;
+  /** Deezer track id, used to fetch a fresh preview when a stored playlist is opened. */
+  deezerId?: number;
   album?: string;
   artworkUrl?: string;
   previewUrl?: string;

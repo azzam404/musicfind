@@ -121,9 +121,11 @@ Music, and a "because you liked…" reason. A **"Copy track list"** button suppo
 as Soundiiz/TuneMyMusic. There is no Spotify export in v1.
 
 ## Storage (Postgres)
-- `source_cache(key, payload jsonb, fetched_at)`: similarity, tags and popularity with a TTL of about
-  30 days. **Preview URLs are never cached.**
-- `playlists(id, seeds, strategy, tracks jsonb, created_at)`: a shareable `/p/[id]` URL.
+- ~~`source_cache`~~: not built. Next's fetch data cache already holds upstream responses with
+  per-source TTLs (ADR-0001).
+- `playlists(id, seed_ids, strategy, payload jsonb, created_at)`: a shareable `/p/[id]` URL. The id
+  is a content hash, so a reload doesn't add a row. **Preview URLs are never stored**; they're
+  fetched fresh by Deezer track id when the page opens.
 - `feedback(playlist_id, track_key, vote)`: 👍/👎 votes used to tune the weights.
 
 ## Evaluation
@@ -138,8 +140,9 @@ as Soundiiz/TuneMyMusic. There is no Spotify export in v1.
 1. **MVP:** Deezer resolve + MusicBrainz MBID + LB similar-recordings + the Intersection strategy,
    RRF, artist cap, dedupe, Deezer hydration and the previews-and-links UI. In-memory cache only.
 2. **Strategies:** ✅ the strategy selector (blend/round-robin), ✅ the fallback ladder (LB
-   similar-artists, Deezer related), ✅ trying every MusicBrainz recording for a seed. Still to do:
-   the Postgres cache and stored playlists (needs an ADR for the DB client).
+   similar-artists, Deezer related), ✅ trying every MusicBrainz recording for a seed, ✅ stored
+   playlists at `/p/[id]` ([ADR-0001](../adr/ADR-0001-postgres-client.md)). The Postgres
+   `source_cache` was dropped: Next's fetch cache already covers it (see the ADR).
 3. **Quality:** the popularity slider (LB popularity), MMR, the feedback loop, and LLM-written
    explanations (optional).
 
@@ -154,4 +157,4 @@ round-robin thirds) are calculated from this number.
 ## Packages to add (proposed, not installed)
 - MVP: `zod` to validate external API responses (untrusted JSON). Everything else uses native
   `fetch`.
-- Phase 2: a Postgres client. This needs an ADR per AGENTS.md (`postgres` vs `pg` vs an ORM).
+- Phase 2: ✅ `postgres` 4.2.0 (ADR-0001).

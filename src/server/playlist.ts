@@ -113,6 +113,7 @@ async function artistLevel(seed: SeedTrack, deps: PlaylistDeps): Promise<Similar
         artist: track.artist,
         score: 0,
         display: {
+          deezerId: track.deezerId,
           album: track.album,
           artworkUrl: track.artworkUrl,
           previewUrl: track.previewUrl,
@@ -176,7 +177,7 @@ async function hydrate(
     try {
       const match = await deps.findTrack(candidate.artist, candidate.title);
       if (match) {
-        display = { album: match.album, artworkUrl: match.artworkUrl, previewUrl: match.previewUrl, deezerUrl: match.deezerUrl };
+        display = { deezerId: match.deezerId, album: match.album, artworkUrl: match.artworkUrl, previewUrl: match.previewUrl, deezerUrl: match.deezerUrl };
       }
     } catch (error) {
       // Degrade, don't fail: the track stays in the playlist with links but no preview or artwork.
