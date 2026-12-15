@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  images: {
+    // Deezer album artwork
+    remotePatterns: [{ protocol: "https", hostname: "*.dzcdn.net" }],
+  },
   turbopack: {
     rules: {
       "*.css": {

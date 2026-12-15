@@ -1,0 +1,89 @@
+import { z } from "zod";
+import { getJson, UpstreamError } from "@/lib/http";
+import { normalizeTitle, primaryArtist } from "@/lib/reco/normalize";
+
+const BASE = "https://api.deezer.com";
+
+/** Deezer preview URLs are signed and expire after ~12h — never cache responses that carry them for long. */
+const PREVIEW_SAFE_TTL = 60 * 60;
+
+const deezerTrackSchema = z.object({
+  id: z.number(),
+  title: z.string(),
+  isrc: z.string().optional(),
+  link: z.string().optional(),
+  preview: z.string().optional(),
+  rank: z.number().optional(),
+  artist: z.object({ id: z.number(), name: z.string() }),
+  album: z
+    .object({ title: z.string().optional(), cover_medium: z.string().nullish(), cover_big: z.string().nullish() })
+    .optional(),
+});
+
+/** Deezer reports some failures (e.g. quota) as HTTP 200 with an `error` object. */
+const deezerErrorSchema = z.object({ error: z.object({ message: z.string(), code: z.number().optional() }) });
+
+const searchResponseSchema = z.union([deezerErrorSchema, z.object({ data: z.array(deezerTrackSchema) })]);
+const trackResponseSchema = z.union([deezerErrorSchema, deezerTrackSchema]);
+
+type DeezerTrack = z.infer<typeof deezerTrackSchema>;
+
+export type DeezerTrackSummary = {
+  deezerId: number;
+  title: string;
+  artist: string;
+  album?: string;
+  isrc?: string;
+  artworkUrl?: string;
+  previewUrl?: string;
+  deezerUrl?: string;
+};
+
+function toSummary(track: DeezerTrack): DeezerTrackSummary {
+  return {
+    deezerId: track.id,
+    title: track.title,
+    artist: track.artist.name,
+    album: track.album?.title,
+    isrc: track.isrc,
+    artworkUrl: track.album?.cover_medium ?? undefined,
+    previewUrl: track.preview || undefined,
+    deezerUrl: track.link,
+  };
+}
+
+function unwrap<T extends object>(body: T | z.infer<typeof deezerErrorSchema>): T {
+  if ("error" in body) throw new UpstreamError("deezer", body.error.message);
+  return body as T;
+}
+
+/** Free-text song search for the seed picker. */
+export async function searchTracks(query: string, limit = 8): Promise<DeezerTrackSummary[]> {
+  const url = `${BASE}/search/track?q=${encodeURIComponent(query)}&limit=${limit}`;
+  const body = unwrap(await getJson(url, searchResponseSchema, { source: "deezer", revalidate: PREVIEW_SAFE_TTL }));
+  return body.data.map(toSummary);
+}
+
+export async function getTrack(deezerId: number): Promise<DeezerTrackSummary> {
+  const url = `${BASE}/track/${deezerId}`;
+  return toSummary(unwrap(await getJson(url, trackResponseSchema, { source: "deezer", revalidate: PREVIEW_SAFE_TTL })));
+}
+
+/**
+ * Finds the Deezer track for an artist + title from another source.
+ * Returns undefined when no result matches the normalised title and primary artist.
+ */
+export async function findTrack(artist: string, title: string): Promise<DeezerTrackSummary | undefined> {
+  const wantTitle = normalizeTitle(title);
+  const wantArtist = primaryArtist(artist);
+  const matches = (track: DeezerTrackSummary) =>
+    normalizeTitle(track.title) === wantTitle && primaryArtist(track.artist) === wantArtist;
+
+  // Deezer's field search is precise but misses some well-known tracks; plain search catches those.
+  const strict = await searchTracks(`artist:"${artist}" track:"${title}"`, 5);
+  const strictMatch = strict.find(matches);
+  if (strictMatch) return strictMatch;
+
+  const loose = await searchTracks(`${artist} ${title}`, 10);
+  return loose.find(matches);
+}
