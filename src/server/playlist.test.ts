@@ -66,6 +66,28 @@ describe("buildPlaylist", () => {
     expect(playlist.notes).toEqual([expect.stringContaining("Seed One")]);
   });
 
+  it("builds from the other seeds when one seed's similarity lookup fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const deps = fakeDeps({
+      similarRecordings: vi.fn(async (mbid: string) => {
+        if (mbid === "mbid-Seed Three") throw new Error("listenbrainz: unexpected response shape");
+        return [rec("Shared", "Everyone Likes This"), ...many(mbid, 30)];
+      }),
+    });
+    const playlist = await buildPlaylist([1, 2, 3], deps);
+    expect(playlist.tracks).toHaveLength(25);
+    expect(playlist.tracks[0].because).toEqual(["Seed One", "Seed Two"]);
+    expect(playlist.notes).toEqual([expect.stringContaining("Seed Three")]);
+    vi.restoreAllMocks();
+  });
+
+  it("fails when every seed's similarity lookup fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const deps = fakeDeps({ similarRecordings: vi.fn().mockRejectedValue(new Error("listenbrainz down")) });
+    await expect(buildPlaylist([1, 2, 3], deps)).rejects.toThrow("listenbrainz down");
+    vi.restoreAllMocks();
+  });
+
   it("keeps a track without preview when Deezer lookup fails", async () => {
     const deps = fakeDeps({ findTrack: vi.fn().mockRejectedValue(new Error("deezer down")) });
     vi.spyOn(console, "error").mockImplementation(() => {});

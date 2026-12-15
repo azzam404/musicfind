@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import deezerSearch from "./__fixtures__/deezer-search.json";
 import deezerTrack from "./__fixtures__/deezer-track-isrc.json";
 import listenbrainzSimilar from "./__fixtures__/listenbrainz-similar.json";
+import listenbrainzSimilarWithNulls from "./__fixtures__/listenbrainz-similar-with-nulls.json";
 import musicbrainzIsrc from "./__fixtures__/musicbrainz-isrc.json";
 import { findTrack, getTrack, searchTracks } from "./deezer";
 import { similarRecordings } from "./listenbrainz";
@@ -69,6 +70,14 @@ describe("musicbrainz", () => {
 });
 
 describe("listenbrainz", () => {
+  it("skips rows with null fields instead of rejecting the whole list", async () => {
+    // Recorded for Kendrick Lamar "PRIDE.": 91 rows, one of them entirely null.
+    respondWith(listenbrainzSimilarWithNulls);
+    const similar = await similarRecordings("11ed671b-b2ec-4756-932c-a205e38147f0");
+    expect(similar.length).toBe(listenbrainzSimilarWithNulls.length - 1);
+    expect(similar.every((r) => r.mbid && r.title && r.artist)).toBe(true);
+  });
+
   it("returns similar recordings best first, without the seed itself", async () => {
     respondWith(listenbrainzSimilar);
     const similar = await similarRecordings("f74b48a6-5a60-4b5a-864d-3ecb7e983c31");

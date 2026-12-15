@@ -11,13 +11,20 @@ const MONTH = 60 * 60 * 24 * 30;
  */
 const SIMILAR_RECORDINGS_ALGORITHM = "session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30";
 
+// Rows can come back with every field null (e.g. a recording since merged or deleted in MusicBrainz).
 const similarRecordingSchema = z.object({
-  recording_mbid: z.string(),
-  recording_name: z.string(),
-  artist_credit_name: z.string(),
+  recording_mbid: z.string().nullable(),
+  recording_name: z.string().nullable(),
+  artist_credit_name: z.string().nullable(),
   score: z.number(),
-  reference_mbid: z.string().optional(),
+  reference_mbid: z.string().nullish(),
 });
+
+type CompleteRow = { recording_mbid: string; recording_name: string; artist_credit_name: string; score: number };
+
+function isComplete(row: z.infer<typeof similarRecordingSchema>): row is z.infer<typeof similarRecordingSchema> & CompleteRow {
+  return Boolean(row.recording_mbid && row.recording_name && row.artist_credit_name);
+}
 
 const similarRecordingsResponseSchema = z.array(similarRecordingSchema);
 
@@ -28,6 +35,7 @@ export async function similarRecordings(recordingMbid: string): Promise<SimilarR
     `&algorithm=${SIMILAR_RECORDINGS_ALGORITHM}`;
   const body = await getJson(url, similarRecordingsResponseSchema, { source: "listenbrainz", revalidate: MONTH });
   return body
+    .filter(isComplete)
     .filter((row) => row.recording_mbid !== recordingMbid)
     .sort((a, b) => b.score - a.score)
     .map((row) => ({

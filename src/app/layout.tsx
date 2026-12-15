@@ -7,6 +7,8 @@ const display = Big_Shoulders({
   variable: "--font-big-shoulders",
   subsets: ["latin"],
   weight: ["600", "800", "900"],
+  // Next has no fallback metrics for this family; skipping the adjustment avoids a warning per request.
+  adjustFontFallback: false,
 });
 
 const body = Schibsted_Grotesk({

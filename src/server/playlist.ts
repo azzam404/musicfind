@@ -75,19 +75,33 @@ export async function buildPlaylist(seedIds: readonly number[], deps: PlaylistDe
   const seeds = await Promise.all(seedIds.map((id) => resolveSeed(id, deps)));
   const notes: string[] = [];
 
+  let failures = 0;
+  let firstFailure: unknown;
   const lists = await Promise.all(
     seeds.map(async (seed) => {
       if (!seed.recordingMbid) {
         notes.push(`We couldn't match “${seed.title}” to listening data, so it didn't shape this playlist.`);
         return { seed, similar: [] };
       }
-      const similar = await deps.similarRecordings(seed.recordingMbid);
+      let similar: SimilarRecording[];
+      try {
+        similar = await deps.similarRecordings(seed.recordingMbid);
+      } catch (error) {
+        // One seed's bad response shouldn't sink the playlist; we rethrow below if every seed fails.
+        logError(error, { step: "similarRecordings", seed: seed.deezerId });
+        failures++;
+        firstFailure ??= error;
+        notes.push(`We couldn't load listening data for “${seed.title}” just now, so it didn't shape this playlist.`);
+        return { seed, similar: [] };
+      }
       if (similar.length < SPARSE_SEED_THRESHOLD) {
         notes.push(`“${seed.title}” has little listening data yet, so it had less say in this playlist.`);
       }
       return { seed, similar };
     }),
   );
+
+  if (failures > 0 && failures === seeds.filter((seed) => seed.recordingMbid).length) throw firstFailure;
 
   const picked = selectTracks(fuseCandidates(lists), seeds, { length: PLAYLIST_LENGTH });
   const seedTitles = new Map(seeds.map((seed) => [seed.deezerId, seed.title]));
