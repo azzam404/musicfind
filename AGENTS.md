@@ -65,3 +65,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Agent skills
+Installed project skills live in `.agents/skills/` (pinned in `skills-lock.json`; restore links with `npx skills install`):
+- `frontend-design`: use for any UI work; pick a deliberate visual direction and avoid generic AI-looking layouts
+- `web-design-guidelines`: run it to review accessibility and UX before calling UI done
+- `vercel-react-best-practices`: React/Next.js performance patterns
+- `vercel-composition-patterns`: component API design (avoid piling on boolean props)
