@@ -33,3 +33,6 @@ duplicate that. We can revisit if the hosting platform's data cache proves too s
   offer a share link.
 - Stored playlists never keep preview URLs (they expire after about 12 hours). They store the Deezer
   track id, and previews are fetched fresh when the playlist is opened.
+- Row-level security is on for every table, with no policies (`0002_playlists_rls.sql`). Hosted
+  Postgres like Supabase publishes the `public` schema through a REST API, and RLS shuts that door.
+  The app connects as the table owner, which bypasses RLS.
