@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { Overprint } from "@/components/overprint";
 import { PlaylistView } from "@/components/playlist-view";
 import { logError } from "@/lib/log";
+import { type Depth, parseDepth } from "@/lib/reco/depth";
 import { parseSeeds } from "@/lib/seeds";
 import { buildPlaylist } from "@/server/playlist";
 import { sharePlaylist } from "@/server/stored-playlist";
@@ -13,8 +14,9 @@ export const metadata: Metadata = {
 };
 
 export default async function PlaylistPage({ searchParams }: PageProps<"/playlist">) {
-  const { seeds } = await searchParams;
+  const { seeds, depth: depthParam } = await searchParams;
   const seedIds = parseSeeds(seeds);
+  const depth = parseDepth(depthParam);
 
   if (!seedIds) {
     return (
@@ -31,22 +33,22 @@ export default async function PlaylistPage({ searchParams }: PageProps<"/playlis
   }
 
   return (
-    <Suspense key={seedIds.join(",")} fallback={<Building />}>
-      <PlaylistResult seedIds={seedIds} />
+    <Suspense key={`${seedIds.join(",")}:${depth}`} fallback={<Building />}>
+      <PlaylistResult seedIds={seedIds} depth={depth} />
     </Suspense>
   );
 }
 
-async function PlaylistResult({ seedIds }: { seedIds: number[] }) {
+async function PlaylistResult({ seedIds, depth }: { seedIds: number[]; depth: Depth }) {
   let playlist;
   try {
-    playlist = await buildPlaylist(seedIds);
+    playlist = await buildPlaylist(seedIds, { depth });
   } catch (error) {
-    logError(error, { route: "/playlist", seedIds });
+    logError(error, { route: "/playlist", seedIds, depth });
     throw error;
   }
   const shareId = await sharePlaylist(playlist);
-  return <PlaylistView playlist={playlist} shareId={shareId} />;
+  return <PlaylistView playlist={playlist} shareId={shareId} canSwitchDepth />;
 }
 
 function Building() {

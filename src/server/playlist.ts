@@ -6,11 +6,14 @@ import {
   FALLBACK_ARTISTS,
   MAX_RECORDINGS_PER_SEED,
   PLAYLIST_LENGTH,
+  POOL_FACTOR,
   SPARSE_SEED_THRESHOLD,
   TRACKS_PER_FALLBACK_ARTIST,
 } from "@/lib/reco/config";
+import { DEFAULT_DEPTH, type Depth } from "@/lib/reco/depth";
 import { fuseCandidates } from "@/lib/reco/fuse";
-import { selectInterleaved } from "@/lib/reco/select";
+import { rerankByPopularity } from "@/lib/reco/popularity";
+import { selectInterleaved, selectTracks } from "@/lib/reco/select";
 import { chooseStrategy, describeStrategy, groupSeeds, slotQuotas } from "@/lib/reco/strategy";
 import type {
   Playlist,
@@ -36,6 +39,8 @@ export type PlaylistDeps = {
   similarRecordings: (recordingMbid: string) => Promise<SimilarRecording[]>;
   similarArtists: (artistMbid: string) => Promise<listenbrainz.SimilarArtist[]>;
 };
+
+export type BuildOptions = { depth?: Depth; deps?: PlaylistDeps };
 
 const defaultDeps: PlaylistDeps = {
   getTrack: deezer.getTrack,
@@ -118,6 +123,7 @@ async function artistLevel(seed: SeedTrack, deps: PlaylistDeps): Promise<Similar
           artworkUrl: track.artworkUrl,
           previewUrl: track.previewUrl,
           deezerUrl: track.deezerUrl,
+          rank: track.rank,
         },
       });
     }
@@ -166,24 +172,33 @@ function noteFor({ seed, similar, failed, usedArtistFallback }: Gathered): strin
   return undefined;
 }
 
-async function hydrate(
-  candidate: RankedCandidate,
-  position: number,
-  seedTitles: Map<number, string>,
-  deps: PlaylistDeps,
-): Promise<PlaylistTrack> {
-  let display = candidate.display;
-  if (!display?.previewUrl) {
-    try {
-      const match = await deps.findTrack(candidate.artist, candidate.title);
-      if (match) {
-        display = { deezerId: match.deezerId, album: match.album, artworkUrl: match.artworkUrl, previewUrl: match.previewUrl, deezerUrl: match.deezerUrl };
-      }
-    } catch (error) {
-      // Degrade, don't fail: the track stays in the playlist with links but no preview or artwork.
-      logError(error, { step: "hydrate", artist: candidate.artist, title: candidate.title });
-    }
+/** Fills in Deezer details (preview, artwork, rank) for a candidate that doesn't have them yet. */
+async function lookUp(candidate: RankedCandidate, deps: PlaylistDeps): Promise<RankedCandidate> {
+  if (candidate.display?.previewUrl) return candidate;
+  try {
+    const match = await deps.findTrack(candidate.artist, candidate.title);
+    if (!match) return candidate;
+    return {
+      ...candidate,
+      display: {
+        deezerId: match.deezerId,
+        album: match.album,
+        artworkUrl: match.artworkUrl,
+        previewUrl: match.previewUrl,
+        deezerUrl: match.deezerUrl,
+        rank: match.rank,
+      },
+    };
+  } catch (error) {
+    // Degrade, don't fail: the track stays in the playlist with links but no preview or artwork.
+    logError(error, { step: "lookUp", artist: candidate.artist, title: candidate.title });
+    return candidate;
   }
+}
+
+function toTrack(candidate: RankedCandidate, position: number, seedTitles: Map<number, string>): PlaylistTrack {
+  const display = { ...candidate.display };
+  delete display.rank; // only used for ranking
   return {
     position,
     title: candidate.title,
@@ -197,9 +212,10 @@ async function hydrate(
 /**
  * Builds a playlist from three Deezer track ids:
  * resolve seeds → gather similar songs (artist fallback for sparse seeds) → group seeds by shared
- * listeners → pick a strategy → fuse each group → interleave groups by quota → hydrate for display.
+ * listeners → pick a strategy → fuse each group → pick a pool per group → look it up on Deezer → re-rank for the chosen depth → interleave groups by quota.
  */
-export async function buildPlaylist(seedIds: readonly number[], deps: PlaylistDeps = defaultDeps): Promise<Playlist> {
+export async function buildPlaylist(seedIds: readonly number[], options: BuildOptions = {}): Promise<Playlist> {
+  const { depth = DEFAULT_DEPTH, deps = defaultDeps } = options;
   const seeds = await Promise.all(seedIds.map((id) => resolveSeed(id, deps)));
   const gathered = await Promise.all(seeds.map((seed) => gather(seed, deps)));
 
@@ -213,20 +229,30 @@ export async function buildPlaylist(seedIds: readonly number[], deps: PlaylistDe
     groups.map((group) => group.length),
     PLAYLIST_LENGTH,
   );
-  const queues = groups.map((group, index) => ({
-    candidates: fuseCandidates(group.map((seedIndex) => gathered[seedIndex])),
+  const fused = groups.map((group) => fuseCandidates(group.map((seedIndex) => gathered[seedIndex])));
+  // Pick a pool on relevance alone, look it up on Deezer, then let the depth setting choose from it.
+  const pools = fused.map((candidates, index) =>
+    selectTracks(candidates, seeds, { length: quotas[index] * POOL_FACTOR }),
+  );
+  const unique = [...new Map(pools.flat().map((candidate) => [candidate.key, candidate])).values()];
+  const lookedUp = await mapWithConcurrency(unique, DEEZER_CONCURRENCY, (candidate) => lookUp(candidate, deps));
+  const byKey = new Map(lookedUp.map((candidate) => [candidate.key, candidate]));
+  const queues = pools.map((pool, index) => ({
+    candidates: rerankByPopularity(
+      pool.map((candidate) => byKey.get(candidate.key) ?? candidate),
+      depth,
+    ),
     quota: quotas[index],
   }));
   const picked = selectInterleaved(queues, seeds, { length: PLAYLIST_LENGTH });
 
   const seedTitles = new Map(seeds.map((seed) => [seed.deezerId, seed.title]));
-  const tracks = await mapWithConcurrency(picked, DEEZER_CONCURRENCY, (candidate, index) =>
-    hydrate(candidate, index + 1, seedTitles, deps),
-  );
+  const tracks = picked.map((candidate, index) => toTrack(candidate, index + 1, seedTitles));
 
   return {
     seeds,
     strategy,
+    depth,
     strategyNote: describeStrategy(
       strategy,
       groups,

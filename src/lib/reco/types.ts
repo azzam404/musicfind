@@ -1,3 +1,5 @@
+import type { Depth } from "./depth";
+
 /** A song the user picked, resolved on Deezer (and MusicBrainz when possible). */
 export type SeedTrack = {
   deezerId: number;
@@ -18,6 +20,8 @@ export type TrackDisplay = {
   artworkUrl?: string;
   previewUrl?: string;
   deezerUrl?: string;
+  /** Deezer popularity, used for the familiar ↔ deep cuts setting (not shown or stored). */
+  rank?: number;
 };
 
 /** A similar recording returned by a similarity source for one seed, in ranked order. */
@@ -81,6 +85,8 @@ export type Strategy = "intersection" | "blend" | "round-robin";
 export type Playlist = {
   seeds: SeedTrack[];
   strategy: Strategy;
+  /** The familiar ↔ deep cuts setting it was built with. */
+  depth: Depth;
   /** One sentence telling the listener how their three songs were combined. */
   strategyNote: string;
   tracks: PlaylistTrack[];

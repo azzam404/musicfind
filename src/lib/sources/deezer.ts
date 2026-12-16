@@ -38,6 +38,8 @@ export type DeezerTrackSummary = {
   artworkUrl?: string;
   previewUrl?: string;
   deezerUrl?: string;
+  /** Deezer's popularity score for the track (higher is more played). */
+  rank?: number;
 };
 
 function toSummary(track: DeezerTrack): DeezerTrackSummary {
@@ -51,6 +53,7 @@ function toSummary(track: DeezerTrack): DeezerTrackSummary {
     artworkUrl: track.album?.cover_medium ?? undefined,
     previewUrl: track.preview || undefined,
     deezerUrl: track.link,
+    rank: track.rank || undefined,
   };
 }
 
@@ -112,11 +115,16 @@ export async function findTrack(artist: string, title: string): Promise<DeezerTr
   const matches = (track: DeezerTrackSummary) =>
     normalizeTitle(track.title) === wantTitle && primaryArtist(track.artist) === wantArtist;
 
-  // Deezer's field search is precise but misses some well-known tracks; plain search catches those.
-  const strict = await searchTracks(`artist:"${artist}" track:"${title}"`, 5);
-  const strictMatch = strict.find(matches);
-  if (strictMatch) return strictMatch;
+  // The same song often appears on several releases (album, compilations, mixtapes). The most played
+  // copy is almost always the original, and its rank is what the depth setting should see.
+  const mostPlayed = (tracks: DeezerTrackSummary[]) =>
+    tracks.filter(matches).reduce<DeezerTrackSummary | undefined>(
+      (best, track) => (!best || (track.rank ?? 0) > (best.rank ?? 0) ? track : best),
+      undefined,
+    );
 
-  const loose = await searchTracks(`${artist} ${title}`, 10);
-  return loose.find(matches);
+  // Deezer's field search is precise but misses some well-known tracks; plain search catches those.
+  const strict = mostPlayed(await searchTracks(`artist:"${artist}" track:"${title}"`, 5));
+  if (strict) return strict;
+  return mostPlayed(await searchTracks(`${artist} ${title}`, 10));
 }

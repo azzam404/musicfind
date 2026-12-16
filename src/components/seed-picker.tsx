@@ -4,6 +4,7 @@ import Form from "next/form";
 import { useState } from "react";
 import type { SongOption } from "@/app/api/search/route";
 import { SEED_COUNT, seedsParam } from "@/lib/seeds";
+import { DepthPicker } from "./depth-picker";
 import { SongSearch } from "./song-search";
 
 const SLOT_LABELS = ["First song", "Second song", "Third song"] as const;
@@ -29,6 +30,7 @@ export function SeedPicker() {
         ))}
       </div>
       <input type="hidden" name="seeds" value={seedsParam(chosen.map((song) => song.id))} />
+      <DepthPicker />
       <div className="mt-8 flex flex-wrap items-center gap-4">
         <button
           type="submit"

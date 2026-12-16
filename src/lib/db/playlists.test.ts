@@ -11,6 +11,7 @@ function makePlaylist(overrides: Partial<Playlist> = {}): Playlist {
   return {
     seeds: [1, 2, 3].map((id) => ({ deezerId: id, title: `Seed ${id}`, artist: `Artist ${id}`, recordingMbids: [] })),
     strategy: "blend",
+    depth: "balanced",
     strategyNote: "A note.",
     tracks: [
       { position: 1, title: "One", artist: "X", deezerId: 10, previewUrl: "https://cdn/expiring.mp3", because: ["Seed 1"], links },

@@ -47,6 +47,18 @@ describe("deezer", () => {
     expect(decodeURIComponent(fetchMock.mock.calls[1][0])).toContain("q=Radiohead Weird Fishes/Arpeggi");
   });
 
+  it("picks the most played copy when a song is on several releases", async () => {
+    const copy = (id: number, rank: number, album: string) => ({
+      id,
+      title: "Lose Yourself",
+      rank,
+      artist: { id: 13, name: "Eminem" },
+      album: { title: album },
+    });
+    respondWith({ data: [copy(1, 210_000, "Mixtape"), copy(2, 940_000, "8 Mile"), copy(3, 400_000, "Hits")] });
+    await expect(findTrack("Eminem", "Lose Yourself")).resolves.toMatchObject({ deezerId: 2, album: "8 Mile", rank: 940_000 });
+  });
+
   it("returns undefined when no result matches", async () => {
     respondWith(deezerSearch);
     await expect(findTrack("Radiohead", "Reckoner")).resolves.toBeUndefined();

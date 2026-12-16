@@ -143,7 +143,8 @@ as Soundiiz/TuneMyMusic. There is no Spotify export in v1.
    similar-artists, Deezer related), ✅ trying every MusicBrainz recording for a seed, ✅ stored
    playlists at `/p/[id]` ([ADR-0001](../adr/ADR-0001-postgres-client.md)). The Postgres
    `source_cache` was dropped: Next's fetch cache already covers it (see the ADR).
-3. **Quality:** the popularity slider (LB popularity), MMR, the feedback loop, and LLM-written
+3. **Quality:** ✅ the familiar ↔ deep cuts setting (Deezer rank, not LB popularity; see
+   [IMPL](../impl/IMPL-depth-setting.md)). Still to do: MMR, the feedback loop, and LLM-written
    explanations (optional).
 
 ## Playlist length (decided 2026-12-15): 25 tracks
@@ -151,7 +152,8 @@ as Soundiiz/TuneMyMusic. There is no Spotify export in v1.
 round-robin thirds) are calculated from this number.
 
 ## Open questions
-- The default **familiar ↔ deep cuts** setting.
+- ~~The default **familiar ↔ deep cuts** setting.~~ Defaulted to **Balanced** (leans slightly
+  toward less-played songs); easy to change in `src/lib/reco/depth.ts`.
 - Should the seed artists appear in the playlist at all (capped at 1), or be excluded?
 
 ## Packages to add (proposed, not installed)

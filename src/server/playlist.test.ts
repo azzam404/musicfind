@@ -43,7 +43,7 @@ const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
 describe("buildPlaylist", () => {
   it("cohesive seeds: 25 tracks, intersection, shared song first", async () => {
-    const playlist = await buildPlaylist([1, 2, 3], fakeDeps());
+    const playlist = await buildPlaylist([1, 2, 3], { deps: fakeDeps() });
     expect(playlist.strategy).toBe("intersection");
     expect(playlist.tracks).toHaveLength(25);
     expect(playlist.tracks[0]).toMatchObject({
@@ -58,7 +58,7 @@ describe("buildPlaylist", () => {
 
   it("uses the ISRC when there is one and falls back to search otherwise", async () => {
     const deps = fakeDeps();
-    await buildPlaylist([1, 2, 3], deps);
+    await buildPlaylist([1, 2, 3], { deps });
     expect(deps.recordingsByIsrc).toHaveBeenCalledTimes(2);
     expect(deps.searchRecording).toHaveBeenCalledWith("Band C", "Seed Three");
   });
@@ -73,7 +73,7 @@ describe("buildPlaylist", () => {
         mbid.startsWith("empty") ? [] : [rec("Shared", "Everyone Likes This"), ...many("common", 10), ...many(mbid, 30)],
       ),
     });
-    const playlist = await buildPlaylist([1, 2, 3], deps);
+    const playlist = await buildPlaylist([1, 2, 3], { deps });
     expect(playlist.tracks[0].because).toEqual(["Seed One", "Seed Two", "Seed Three"]);
     expect(playlist.notes).toEqual([]);
   });
@@ -84,7 +84,7 @@ describe("buildPlaylist", () => {
         mbid === "mbid-Seed Three" ? many("indie", 40) : [...many("rap", 15), ...many(mbid, 30)],
       ),
     });
-    const playlist = await buildPlaylist([1, 2, 3], deps);
+    const playlist = await buildPlaylist([1, 2, 3], { deps });
     expect(playlist.strategy).toBe("blend");
     expect(playlist.strategyNote).toContain("“Seed Three” has a different crowd");
     const fromOutlier = playlist.tracks.filter((t) => t.because.includes("Seed Three"));
@@ -94,7 +94,7 @@ describe("buildPlaylist", () => {
 
   it("three unrelated seeds: round-robin, about a third each", async () => {
     const deps = fakeDeps({ similarRecordings: vi.fn(async (mbid: string) => many(mbid, 40)) });
-    const playlist = await buildPlaylist([1, 2, 3], deps);
+    const playlist = await buildPlaylist([1, 2, 3], { deps });
     expect(playlist.strategy).toBe("round-robin");
     const counts = ["Seed One", "Seed Two", "Seed Three"].map((t) => playlist.tracks.filter((x) => x.because.includes(t)).length);
     expect(counts).toEqual([9, 8, 8]);
@@ -114,7 +114,7 @@ describe("buildPlaylist", () => {
         [1, 2].map((n) => ({ ...deezerTrack(id * 10 + n, `Top ${n} by ${id}`, `Artist ${id}`), previewUrl: `https://p.test/${id}-${n}.mp3` })),
       ),
     });
-    const playlist = await buildPlaylist([1, 2, 3], deps);
+    const playlist = await buildPlaylist([1, 2, 3], { deps });
     expect(deps.similarArtists).toHaveBeenCalledWith("artist-ISRC1");
     expect(playlist.strategy).toBe("blend");
     const fromFallback = playlist.tracks.filter((t) => t.because.includes("Seed One"));
@@ -137,14 +137,14 @@ describe("buildPlaylist", () => {
       ]),
       artistTopTracks: vi.fn(async (id: number) => [{ ...deezerTrack(id, `Top by ${id}`, `Artist ${id}`), previewUrl: "https://p.test/x.mp3" }]),
     });
-    const playlist = await buildPlaylist([1, 2, 3], deps);
+    const playlist = await buildPlaylist([1, 2, 3], { deps });
     expect(deps.relatedArtists).toHaveBeenCalledWith(100, expect.any(Number));
     expect(playlist.tracks.some((t) => t.title === "Top by 21")).toBe(true);
   });
 
   it("notes a seed it could not match and builds from the others", async () => {
     const deps = fakeDeps({ searchRecording: vi.fn(async () => undefined) });
-    const playlist = await buildPlaylist([1, 2, 3], deps);
+    const playlist = await buildPlaylist([1, 2, 3], { deps });
     expect(playlist.notes).toEqual([expect.stringContaining("Seed Three")]);
     expect(playlist.tracks[0].because).toEqual(["Seed One", "Seed Two"]);
   });
@@ -157,7 +157,7 @@ describe("buildPlaylist", () => {
         return [rec("Shared", "Everyone Likes This"), ...many("common", 10), ...many(mbid, 30)];
       }),
     });
-    const playlist = await buildPlaylist([1, 2, 3], deps);
+    const playlist = await buildPlaylist([1, 2, 3], { deps });
     expect(playlist.tracks).toHaveLength(25);
     expect(playlist.tracks[0].because).toEqual(["Seed One", "Seed Two"]);
     expect(playlist.notes).toEqual([expect.stringContaining("Seed Three")]);
@@ -167,17 +167,58 @@ describe("buildPlaylist", () => {
   it("fails when every seed's lookups fail", async () => {
     const spy = quiet();
     const deps = fakeDeps({ similarRecordings: vi.fn().mockRejectedValue(new Error("listenbrainz down")) });
-    await expect(buildPlaylist([1, 2, 3], deps)).rejects.toThrow("listenbrainz down");
+    await expect(buildPlaylist([1, 2, 3], { deps })).rejects.toThrow("listenbrainz down");
     spy.mockRestore();
   });
 
   it("keeps a track without preview when Deezer lookup fails", async () => {
     const spy = quiet();
     const deps = fakeDeps({ findTrack: vi.fn().mockRejectedValue(new Error("deezer down")) });
-    const playlist = await buildPlaylist([1, 2, 3], deps);
+    const playlist = await buildPlaylist([1, 2, 3], { deps });
     expect(playlist.tracks).toHaveLength(25);
     expect(playlist.tracks[0].previewUrl).toBeUndefined();
     expect(playlist.tracks[0].links.spotify).toContain("open.spotify.com");
     spy.mockRestore();
+  });
+
+  describe("familiar ↔ deep cuts", () => {
+    // One seed's list of 40 songs; Deezer rank falls steeply with position, so the last songs are the least played.
+    const ranked = Array.from({ length: 40 }, (_, i) => rec(`Artist ${i}`, `Song ${i}`));
+    const rankOf = (title: string) => Math.round(900_000 / 1.25 ** Number(title.split(" ")[1]));
+    const deps = (overrides: Partial<PlaylistDeps> = {}) =>
+      fakeDeps({
+        similarRecordings: vi.fn(async (mbid: string) => (mbid === "mbid-ISRC1" ? ranked : [])),
+        findTrack: vi.fn(async (artist: string, title: string) => ({
+          ...deezerTrack(99, title, artist),
+          previewUrl: "https://preview.test/x.mp3",
+          rank: rankOf(title),
+        })),
+        ...overrides,
+      });
+    const avgPosition = (titles: string[]) => titles.reduce((sum, t) => sum + Number(t.split(" ")[1]), 0) / titles.length;
+
+    it("deep cuts starts with less-played songs than familiar", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const deep = await buildPlaylist([1, 2, 3], { deps: deps(), depth: "deep" });
+      const familiar = await buildPlaylist([1, 2, 3], { deps: deps(), depth: "familiar" });
+      expect(deep.depth).toBe("deep");
+      expect(avgPosition(deep.tracks.slice(0, 10).map((t) => t.title))).toBeGreaterThan(
+        avgPosition(familiar.tracks.slice(0, 10).map((t) => t.title)) + 10,
+      );
+    });
+
+    it("doesn't expose or store the Deezer rank on tracks", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const playlist = await buildPlaylist([1, 2, 3], { deps: deps() });
+      expect(playlist.tracks[0]).not.toHaveProperty("rank");
+    });
+
+    it("still builds the playlist when Deezer lookups fail", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const failing = deps({ findTrack: vi.fn(async () => Promise.reject(new Error("deezer down"))) });
+      const playlist = await buildPlaylist([1, 2, 3], { deps: failing, depth: "deep" });
+      expect(playlist.tracks).toHaveLength(25);
+      expect(error).toHaveBeenCalled();
+    });
   });
 });

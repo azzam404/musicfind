@@ -32,3 +32,16 @@ export const OVERLAP_TOP_N = 50;
 
 /** How many Deezer lookups run at once. */
 export const DEEZER_CONCURRENCY = 5;
+
+/**
+ * Familiar ↔ deep cuts. Each candidate's score is multiplied by 1 − weight × p, where p runs from
+ * −1 (least-played candidate in its group) to +1 (most-played), on a log scale of Deezer's track
+ * rank. A positive weight favours less-played songs; a negative one favours hits. Unknown rank: p = 0.
+ */
+export const POPULARITY_WEIGHT = { familiar: -0.4, balanced: 0.25, deep: 0.85 } as const;
+
+/**
+ * Each group first picks this many times its quota on relevance alone; those songs are looked up on
+ * Deezer (for previews and rank) and the depth setting chooses the final ones from that pool.
+ */
+export const POOL_FACTOR = 2;

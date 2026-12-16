@@ -1,14 +1,25 @@
 import Link from "next/link";
 import { CopyTrackList } from "@/components/copy-track-list";
+import { DepthSwitcher } from "@/components/depth-switcher";
 import { Overprint } from "@/components/overprint";
 import { ShareLink } from "@/components/share-link";
 import { TrackList } from "@/components/track-list";
 import { trackListText } from "@/lib/links";
+import { DEPTH_LABELS } from "@/lib/reco/depth";
 import type { Playlist } from "@/lib/reco/types";
 
 /** A finished playlist: the seeds, how they were combined, the tracks and the export buttons. */
-export function PlaylistView({ playlist, shareId }: { playlist: Playlist; shareId?: string }) {
-  const { seeds, tracks, notes, strategyNote } = playlist;
+export function PlaylistView({
+  playlist,
+  shareId,
+  canSwitchDepth = false,
+}: {
+  playlist: Playlist;
+  shareId?: string;
+  /** Show links to rebuild the same seeds at another depth (not on a shared, fixed playlist). */
+  canSwitchDepth?: boolean;
+}) {
+  const { seeds, tracks, notes, strategyNote, depth } = playlist;
 
   return (
     <section className="pt-12">
@@ -20,6 +31,15 @@ export function PlaylistView({ playlist, shareId }: { playlist: Playlist; shareI
       </h1>
       <p className="mt-4 text-muted">{seeds.map((seed) => seed.artist).join(", ")}</p>
       {tracks.length > 0 && <p className="mt-6 max-w-[60ch] text-lg">{strategyNote}</p>}
+      {tracks.length > 0 && (
+        <div className="mt-4">
+          {canSwitchDepth ? (
+            <DepthSwitcher seedIds={seeds.map((seed) => seed.deezerId)} current={depth} />
+          ) : (
+            <p className="text-sm text-muted">Setting: {DEPTH_LABELS[depth]}</p>
+          )}
+        </div>
+      )}
 
       {notes.length > 0 && (
         <ul className="mt-6 space-y-1 border-l-4 border-pink pl-4 text-sm">

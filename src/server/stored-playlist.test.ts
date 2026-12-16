@@ -6,6 +6,7 @@ const links = { spotify: "s", appleMusic: "a", youtubeMusic: "y" };
 const playlist: Playlist = {
   seeds: [],
   strategy: "intersection",
+  depth: "balanced",
   strategyNote: "",
   tracks: [
     { position: 1, title: "One", artist: "X", deezerId: 10, because: [], links },

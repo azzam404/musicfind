@@ -32,6 +32,8 @@ const seedSchema = z.object({
 const storedPlaylistSchema = z.object({
   seeds: z.array(seedSchema),
   strategy: z.enum(["intersection", "blend", "round-robin"]),
+  // Playlists stored before the setting existed were built without it, which is closest to "balanced".
+  depth: z.enum(["familiar", "balanced", "deep"]).default("balanced"),
   strategyNote: z.string(),
   tracks: z.array(trackSchema),
   notes: z.array(z.string()),
@@ -47,6 +49,7 @@ export function playlistId(playlist: Playlist): string {
   const content = JSON.stringify({
     seeds: playlist.seeds.map((seed) => seed.deezerId),
     strategy: playlist.strategy,
+    depth: playlist.depth,
     tracks: playlist.tracks.map((track) => [track.artist, track.title]),
   });
   return createHash("sha256").update(content).digest("base64url").slice(0, 12);
