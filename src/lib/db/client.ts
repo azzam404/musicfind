@@ -12,6 +12,13 @@ const globalForDb = globalThis as typeof globalThis & { musicfindDb?: Db };
 export function getDb(): Db | null {
   const url = process.env.DATABASE_URL;
   if (!url) return null;
-  globalForDb.musicfindDb ??= postgres(url, { max: 5, idle_timeout: 20, onnotice: () => {} });
+  globalForDb.musicfindDb ??= postgres(url, {
+    // Serverless: each instance keeps a small pool and lets idle connections go quickly.
+    max: 3,
+    idle_timeout: 20,
+    // Transaction-mode poolers (Supabase on port 6543, PgBouncer) don't support prepared statements.
+    prepare: false,
+    onnotice: () => {},
+  });
   return globalForDb.musicfindDb;
 }
